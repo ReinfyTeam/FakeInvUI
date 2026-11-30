@@ -1,6 +1,6 @@
 # FakeInvUI
 
-A PowerNukkitX (`3.0.0+` / `org.powernukkitx`) port of [InventoryUI](https://github.com/tedo0627/InventoryUI) by **tedo0627**, enabling blockless custom inventory UIs backed by a virtual entity.
+Fake Inventory UI by tedo0627 ported to PowerNukkitX. A port of [InventoryUI](https://github.com/tedo0627/InventoryUI) by **tedo0627**, enabling blockless custom inventory UIs backed by a virtual entity.
 
 ---
 
@@ -16,7 +16,7 @@ A PowerNukkitX (`3.0.0+` / `org.powernukkitx`) port of [InventoryUI](https://git
 
 ## Requirements
 
-- **PowerNukkitX** API `3.0.0+` (`org.powernukkitx` namespace)
+- **PowerNukkitX** API `3.0.0+`
 - **Java 25** (JDK 25 required to compile/run)
 - **InventoryUIResourcePack** — Download [`InventoryUIResourcePack.mcpack`](https://github.com/tedo0627/InventoryUIResourcePack/releases/) and install it in your PowerNukkitX `resource_packs` folder with forced resource packs enabled on the server so clients render the custom inventory UI layout.
 

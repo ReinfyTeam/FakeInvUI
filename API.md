@@ -20,12 +20,6 @@ This provides comprehensive documentation for the FakeInvUI API, including class
 
 Bootstrap helper for initializing FakeInvUI systems.
 
-### Fields
-
-| Field | Type | Value | Description |
-| :--- | :--- | :--- | :--- |
-| `VERSION` | `public static final String` | `"1.1.0"` | Upstream InventoryUI protocol/port version identifier. |
-
 ### Methods
 
 #### `setup(Plugin plugin)`

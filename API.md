@@ -166,17 +166,3 @@ Virtual container host entity registered under identifier `"inventoryui:inventor
 | `spawnTo(Player player)` | `void` | Spawns the entity only to the owning `targetPlayer` (ignores other players). |
 | `getSlot()` | `int` | Returns the configured container slot capacity. |
 | `setSlot(int slot)` | `void` | Updates the slot capacity and sends `ActorDataTypes.CONTAINER_SIZE` metadata. |
-
----
-
-## Exceptions
-
-### `IllegalInventorySizeException`
-
-`ReinfyTeam.FakeInvUI.exception.IllegalInventorySizeException extends RuntimeException`
-
-Thrown by `CustomInventory` constructors when `size <= 0`.
-
-Constructors:
-- `IllegalInventorySizeException()`
-- `IllegalInventorySizeException(String message)`

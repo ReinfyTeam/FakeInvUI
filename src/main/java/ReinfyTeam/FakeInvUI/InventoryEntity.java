@@ -23,6 +23,10 @@ public class InventoryEntity extends Entity implements CustomEntity {
             .eid("minecraft:")
             .hasSpawnEgg(false)
             .isSummonable(true)
+            .collisionBox(0.0f, 0.0f)
+            .pushable(false, false)
+            .physics(false, false, false)
+            .isPersistent(false)
             .build();
 
     private int slot;
@@ -119,7 +123,22 @@ public class InventoryEntity extends Entity implements CustomEntity {
     }
 
     @Override
-    public boolean canBePushed() {
+    public boolean hasCollision() {
+        return false;
+    }
+
+    @Override
+    public boolean hasGravity() {
+        return false;
+    }
+
+    @Override
+    public boolean canBePushedByEntities() {
+        return false;
+    }
+
+    @Override
+    public boolean canBePushedByPiston() {
         return false;
     }
 

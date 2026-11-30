@@ -1,51 +1,99 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>io.github.reinfyteam</groupId>
     <artifactId>FakeInvUI</artifactId>
     <version>1.0.0</version>
+    <packaging>jar</packaging>
+
+    <name>FakeInvUI</name>
+    <description>Inventory UI framework for PowerNukkitX by ReinfyTeam</description>
+    <url>https://github.com/ReinfyTeam/FakeInvUI</url>
+
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/license/mit/</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <id>reinfyteam</id>
+            <name>ReinfyTeam</name>
+            <url>https://github.com/ReinfyTeam</url>
+            <organization>ReinfyTeam</organization>
+            <organizationUrl>https://github.com/ReinfyTeam</organizationUrl>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/ReinfyTeam/FakeInvUI.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/ReinfyTeam/FakeInvUI.git</developerConnection>
+        <url>https://github.com/ReinfyTeam/FakeInvUI</url>
+    </scm>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <maven.compiler.encoding>UTF-8</maven.compiler.encoding>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
+        <maven.compiler.release>25</maven.compiler.release>
+
+        <!-- Override with -Dpnx.version=... when targeting a specific PNX API build. -->
+        <pnx.version>nightly-SNAPSHOT</pnx.version>
     </properties>
 
+    <!-- PNX API repositories are needed to compile against the server API. -->
     <repositories>
         <repository>
-            <id>PowerNukkitX-releases</id>
+            <id>powernukkitx</id>
             <name>PowerNukkitX Repository</name>
             <url>https://repo.powernukkitx.org/releases</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>true</enabled>
+            </snapshots>
         </repository>
         <repository>
-            <id>opencollab-repository-maven-releases</id>
-            <name>Opencollab Repository releases</name>
+            <id>opencollab-releases</id>
+            <name>OpenCollab Maven Releases</name>
             <url>https://repo.opencollab.dev/maven-releases</url>
         </repository>
         <repository>
-            <id>opencollab-repository-maven-snapshots</id>
-            <name>Opencollab Repository snapshots</name>
+            <id>opencollab-snapshots</id>
+            <name>OpenCollab Maven Snapshots</name>
             <url>https://repo.opencollab.dev/maven-snapshots</url>
+            <snapshots>
+                <enabled>true</enabled>
+            </snapshots>
         </repository>
     </repositories>
 
+    <dependencies>
+        <!-- Supplied by the PowerNukkitX server at runtime; do not bundle the server API. -->
+        <dependency>
+            <groupId>org.powernukkitx</groupId>
+            <artifactId>server</artifactId>
+            <version>${pnx.version}</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
     <build>
-        <finalName>${project.artifactId}</finalName>
-        <sourceDirectory>${basedir}/src/main/java</sourceDirectory>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.10.0</version>
+                <version>3.14.1</version>
                 <configuration>
-                    <source>${maven.compiler.source}</source>
-                    <target>${maven.compiler.target}</target>
-                    <encoding>${maven.compiler.encoding}</encoding>
+                    <release>${maven.compiler.release}</release>
+                    <encoding>${project.build.sourceEncoding}</encoding>
+                    <!-- Required for annotation processing on modern JDKs. -->
                     <proc>full</proc>
                     <annotationProcessors>
                         <annotationProcessor>org.powernukkitx.plugin.annotation.PluginAnnotationProcessor</annotationProcessor>
@@ -54,33 +102,76 @@
                         <path>
                             <groupId>org.powernukkitx</groupId>
                             <artifactId>server</artifactId>
-                            <version>nightly-SNAPSHOT</version>
+                            <version>${pnx.version}</version>
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
             </plugin>
+
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-shade-plugin</artifactId>
-                <version>3.5.1</version>
+                <artifactId>maven-source-plugin</artifactId>
+                <version>3.4.0</version>
                 <executions>
                     <execution>
-                        <phase>package</phase>
+                        <id>attach-sources</id>
                         <goals>
-                            <goal>shade</goal>
+                            <goal>jar-no-fork</goal>
                         </goals>
                     </execution>
                 </executions>
             </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <version>3.12.0</version>
+                <configuration>
+                    <doclint>none</doclint>
+                    <failOnError>false</failOnError>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>attach-javadocs</id>
+                        <goals>
+                            <goal>jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Central requires detached PGP signatures for the POM and every published JAR. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-gpg-plugin</artifactId>
+                <version>3.2.8</version>
+                <configuration>
+                    <bestPractices>true</bestPractices>
+                    <passphraseEnvName>MAVEN_GPG_PASSPHRASE</passphraseEnvName>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>sign-artifacts</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>sign</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Uses the Central Publisher Portal; no legacy OSSRH distributionManagement is needed. -->
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <version>0.12.0</version>
+                <extensions>true</extensions>
+                <configuration>
+                    <publishingServerId>central</publishingServerId>
+                    <autoPublish>true</autoPublish>
+                    <waitUntil>published</waitUntil>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
-
-    <dependencies>
-        <dependency>
-            <groupId>org.powernukkitx</groupId>
-            <artifactId>server</artifactId>
-            <version>nightly-SNAPSHOT</version>
-            <scope>provided</scope>
-        </dependency>
-    </dependencies>
 </project>

@@ -52,8 +52,8 @@ public class EventListener implements Listener {
 
         int sourceSlot = sourceInv.fromNetworkSlot(sourceInfo.getSlot());
         int destSlot = destInv.fromNetworkSlot(destInfo.getSlot());
-        Item sourceCurrent = sourceInv.getItem(sourceSlot);
-        Item destCurrent = destInv.getItem(destSlot);
+        Item sourceCurrent = nonNullItem(sourceInv.getItem(sourceSlot));
+        Item destCurrent = nonNullItem(destInv.getItem(destSlot));
         int amount = transfer.getAmount();
 
         if (sourceInv instanceof CustomInventory customInv) {
@@ -84,8 +84,8 @@ public class EventListener implements Listener {
 
         int sourceSlot = sourceInv.fromNetworkSlot(sourceInfo.getSlot());
         int destSlot = destInv.fromNetworkSlot(destInfo.getSlot());
-        Item sourceCurrent = sourceInv.getItem(sourceSlot);
-        Item destCurrent = destInv.getItem(destSlot);
+        Item sourceCurrent = nonNullItem(sourceInv.getItem(sourceSlot));
+        Item destCurrent = nonNullItem(destInv.getItem(destSlot));
 
         if (sourceInv instanceof CustomInventory customInv) {
             if (customInv.click(player, sourceSlot, sourceCurrent, destCurrent)) {
@@ -109,7 +109,7 @@ public class EventListener implements Listener {
         }
 
         int sourceSlot = sourceInv.fromNetworkSlot(sourceInfo.getSlot());
-        Item sourceCurrent = sourceInv.getItem(sourceSlot);
+        Item sourceCurrent = nonNullItem(sourceInv.getItem(sourceSlot));
         Item afterDrop = subtractAmount(sourceCurrent, drop.getAmount());
 
         if (customInv.click(player, sourceSlot, sourceCurrent, afterDrop)) {
@@ -130,6 +130,10 @@ public class EventListener implements Listener {
         } catch (IllegalArgumentException e) {
             return null;
         }
+    }
+
+    private static Item nonNullItem(Item item) {
+        return item != null ? item : Item.AIR;
     }
 
     private static Item subtractAmount(Item current, int amount) {

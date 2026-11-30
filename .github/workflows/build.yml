@@ -1,13 +1,13 @@
-name: Build and Release
+name: Build and Nightly Release
 
 on:
-  workflow_dispatch:
   push:
     branches:
-      - "**"
-    tags:
-      - "v*"
+      - main
   pull_request:
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "25"
+          java-version: '25'
           cache: maven
 
       - name: Build with Maven
@@ -36,7 +36,8 @@ jobs:
         run: |
           ARTIFACT_ID="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.artifactId -q -DforceStdout)"
           VERSION="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.version -q -DforceStdout)"
-          JAR_PATH="target/${ARTIFACT_ID}-${VERSION}.jar"
+          FINAL_NAME="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.build.finalName -q -DforceStdout)"
+          JAR_PATH="target/${FINAL_NAME}.jar"
 
           echo "artifact_id=${ARTIFACT_ID}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -59,21 +60,27 @@ jobs:
           path: ${{ steps.project.outputs.jar_path }}
           if-no-files-found: error
 
-  publish:
-    name: Publish to Maven Central
+  publish-nightly:
+    name: Publish nightly snapshot and GitHub prerelease
     needs: build
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 25 and Maven Central credentials
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "25"
+          java-version: '25'
           cache: maven
           server-id: central
           server-username: MAVEN_USERNAME
@@ -85,48 +92,51 @@ jobs:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.GPG_PASSPHRASE }}
 
-      - name: Validate release tag
+      - name: Set nightly Maven version
+        id: nightly
         shell: bash
         run: |
           PROJECT_VERSION="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.version -q -DforceStdout)"
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          BASE_VERSION="${PROJECT_VERSION%-SNAPSHOT}"
+          NIGHTLY_VERSION="${BASE_VERSION}-SNAPSHOT"
 
-          if [[ "$PROJECT_VERSION" != "$TAG_VERSION" ]]; then
-            echo "Tag version ($TAG_VERSION) does not match pom.xml version ($PROJECT_VERSION)."
-            exit 1
-          fi
+          mvn --batch-mode --no-transfer-progress versions:set \
+            -DnewVersion="$NIGHTLY_VERSION" \
+            -DgenerateBackupPoms=false
 
-          if [[ "$PROJECT_VERSION" == *-SNAPSHOT ]]; then
-            echo "Maven Central releases cannot use a SNAPSHOT project version."
-            exit 1
-          fi
+          echo "version=${NIGHTLY_VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Publish to Maven Central
+      - name: Publish nightly snapshot to Maven Central
         run: mvn --batch-mode --no-transfer-progress clean deploy
         env:
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
 
-      - name: Create or update GitHub Release
+      - name: Create or update GitHub nightly prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+          NIGHTLY_VERSION: ${{ steps.nightly.outputs.version }}
         shell: bash
         run: |
           ARTIFACT_ID="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.artifactId -q -DforceStdout)"
-          VERSION="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.version -q -DforceStdout)"
-          JAR_PATH="target/${ARTIFACT_ID}-${VERSION}.jar"
+          FINAL_NAME="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.build.finalName -q -DforceStdout)"
+          JAR_PATH="target/${FINAL_NAME}.jar"
+          SHORT_SHA="${GITHUB_SHA:0:12}"
+          RELEASE_TAG="nightly-${SHORT_SHA}"
+          RELEASE_TITLE="Nightly ${NIGHTLY_VERSION} (${SHORT_SHA})"
 
           if [[ ! -f "$JAR_PATH" ]]; then
             echo "Release artifact not found: $JAR_PATH"
             exit 1
           fi
 
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$JAR_PATH" --clobber
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$JAR_PATH" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "$JAR_PATH" \
+            gh release create "$RELEASE_TAG" "$JAR_PATH" \
               --target "$GITHUB_SHA" \
-              --title "$GITHUB_REF_NAME" \
-              --generate-notes
+              --title "$RELEASE_TITLE" \
+              --notes "Automated nightly build for ${ARTIFACT_ID}.\n\nMaven coordinate: io.github.reinfyteam:${ARTIFACT_ID}:${NIGHTLY_VERSION}\nCommit: ${GITHUB_SHA}" \
+              --prerelease
           fi

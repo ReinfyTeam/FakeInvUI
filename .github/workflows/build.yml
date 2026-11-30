@@ -63,6 +63,9 @@ jobs:
   publish-nightly:
     name: Publish nightly snapshot and GitHub prerelease
     needs: build
+    concurrency:
+      group: fakeinvui-nightly-release
+      cancel-in-progress: false
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -119,24 +122,100 @@ jobs:
           NIGHTLY_VERSION: ${{ steps.nightly.outputs.version }}
         shell: bash
         run: |
+          GROUP_ID="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.groupId -q -DforceStdout)"
           ARTIFACT_ID="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.artifactId -q -DforceStdout)"
           FINAL_NAME="$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.build.finalName -q -DforceStdout)"
           JAR_PATH="target/${FINAL_NAME}.jar"
           SHORT_SHA="${GITHUB_SHA:0:12}"
-          RELEASE_TAG="nightly-${SHORT_SHA}"
-          RELEASE_TITLE="Nightly ${NIGHTLY_VERSION} (${SHORT_SHA})"
+          RELEASE_TAG="nightly-release"
+          RELEASE_TITLE="FakeInvUI Nightly"
+          COMMIT_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          BUILD_TIME="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 
           if [[ ! -f "$JAR_PATH" ]]; then
             echo "Release artifact not found: $JAR_PATH"
             exit 1
           fi
 
+          # Keep one stable tag and move it to the commit being published.
+          # This updates the existing tag instead of creating a tag per commit.
+          git tag --force "$RELEASE_TAG" "$GITHUB_SHA"
+          git push --force origin "refs/tags/${RELEASE_TAG}"
+
+          # Write Markdown to a file so GitHub renders headings, tables, and line breaks correctly.
+          cat > RELEASE_NOTES.md <<EOF
+          # FakeInvUI — Nightly Build
+
+          This is an automated **development snapshot** of **${ARTIFACT_ID}**, published from the \`main\` branch. It contains the changes available at the commit listed below and is intended for testing, development, and compatibility checks—not as a stable release.
+
+          The release always uses the same GitHub tag, \`${RELEASE_TAG}\`. Each successful nightly publication moves that tag to the newly published commit and replaces the attached JAR and release notes.
+
+          ## Build information
+
+          | Property | Value |
+          |---|---|
+          | GitHub tag | [\`${RELEASE_TAG}\`](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}) |
+          | Commit | [\`${SHORT_SHA}\`](${COMMIT_URL}) |
+          | GitHub Actions run | [Run #${GITHUB_RUN_NUMBER}](${RUN_URL}) |
+          | Built at | ${BUILD_TIME} |
+          | Java | 25 |
+
+          ## Installation with Maven
+
+          ### 1. Add the snapshots repository
+
+          Add this repository inside the \`<repositories>\` section of your project's \`pom.xml\`:
+
+          \`\`\`xml
+          <repository>
+              <id>central-snapshots</id>
+              <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+              <releases>
+                  <enabled>false</enabled>
+              </releases>
+              <snapshots>
+                  <enabled>true</enabled>
+              </snapshots>
+          </repository>
+          \`\`\`
+
+          ### 2. Add the dependency
+
+          Add this dependency inside the \`<dependencies>\` section:
+
+          \`\`\`xml
+          <dependency>
+              <groupId>${GROUP_ID}</groupId>
+              <artifactId>${ARTIFACT_ID}</artifactId>
+              <version>${NIGHTLY_VERSION}</version>
+          </dependency>
+          \`\`\`
+
+          ## Artifact
+
+          | File | Description |
+          |---|---|
+          | \`${FINAL_NAME}.jar\` | Compiled FakeInvUI library; attached to this GitHub release |
+
+          ## Important notes
+
+          - This is a **snapshot** and may change as new commits are published to \`main\`.
+          - For reproducible builds, record the commit hash shown above.
+          - Snapshot builds are not guaranteed to be backward-compatible or production-stable.
+          - Report issues with the commit hash and the GitHub Actions run linked above.
+          EOF
+
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" \
+              --title "$RELEASE_TITLE" \
+              --notes-file RELEASE_NOTES.md \
+              --prerelease
             gh release upload "$RELEASE_TAG" "$JAR_PATH" --clobber
           else
             gh release create "$RELEASE_TAG" "$JAR_PATH" \
               --target "$GITHUB_SHA" \
               --title "$RELEASE_TITLE" \
-              --notes "Automated nightly build for ${ARTIFACT_ID}.\n\nMaven coordinate: io.github.reinfyteam:${ARTIFACT_ID}:${NIGHTLY_VERSION}\nCommit: ${GITHUB_SHA}" \
+              --notes-file RELEASE_NOTES.md \
               --prerelease
           fi

@@ -1,22 +1,7 @@
 package ReinfyTeam.FakeInvUI;
 
 import org.powernukkitx.plugin.PluginBase;
-import org.powernukkitx.plugin.PluginLoadOrder;
-import org.powernukkitx.plugin.annotation.PluginMeta;
 
-@PluginMeta(
-        name = "FakeInvUI",
-        version = "1.0.0",
-        authors = {
-                "ReinfyTeam"
-        },
-        api = {
-                "3.0.0"
-        },
-        description = "Fake Inventory Ui by tedo0627 ported to PowerNukkitX.",
-        website = "https://github.com/ReinfyTeam/FakeInvUI",
-        order = PluginLoadOrder.POSTWORLD
-)
 public class FakeInvUI extends PluginBase {
 
     private static FakeInvUI INSTANCE;

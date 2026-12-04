@@ -1,0 +1,10 @@
+---
+name: FakeInvUI
+main: ReinfyTeam.FakeInvUI.FakeInvUI
+version: 1.0.0
+api: ["3.0.0"]
+author: ReinfyTeam
+description: Fake Inventory Ui by tedo0627 ported to PowerNukkitX.
+load: POSTWORLD
+website: https://github.com/ReinfyTeam/FakeInvUI
+...

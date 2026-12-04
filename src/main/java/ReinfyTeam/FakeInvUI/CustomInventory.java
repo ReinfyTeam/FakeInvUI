@@ -111,7 +111,20 @@ public class CustomInventory extends BaseInventory {
 
         String name = who.getName();
         InventoryEntity entity = this.entities.get(name);
-        if (entity == null || entity.isClosed()) {
+        if (entity != null && (entity.isClosed() || !entity.isFor(who))) {
+            this.entities.remove(name);
+            if (!entity.isClosed()) {
+                entity.close();
+            }
+            entity = null;
+        }
+
+        int windowId = who.getWindowId(this);
+        if (windowId == -1) {
+            return;
+        }
+
+        if (entity == null) {
             entity = InventoryEntity.create(who, this.getSize());
             int scrollFlag = this.scroll ? 1 : 0;
             entity.setNameTag("§" + this.length + "§" + scrollFlag + "§r§r§r§r§r§r§r§r§r" + this.title);
@@ -132,11 +145,7 @@ public class CustomInventory extends BaseInventory {
         who.sendPacket(linkPacket);
 
         if (!who.isOnline()) {
-            return;
-        }
-
-        int windowId = who.getWindowId(this);
-        if (windowId == -1) {
+            this.closeEntity(name);
             return;
         }
 
@@ -168,10 +177,7 @@ public class CustomInventory extends BaseInventory {
         }
 
         String name = who.getName();
-        InventoryEntity entity = this.entities.remove(name);
-        if (entity != null && !entity.isClosed()) {
-            entity.close();
-        }
+        this.closeEntity(name);
 
         super.onClose(who);
 
@@ -179,6 +185,13 @@ public class CustomInventory extends BaseInventory {
             this.onClose.accept(who);
         }
         this.handleClose(who);
+    }
+
+    private void closeEntity(String playerName) {
+        InventoryEntity entity = this.entities.remove(playerName);
+        if (entity != null && !entity.isClosed()) {
+            entity.close();
+        }
     }
 
     public final void onTick(int tick) {
@@ -216,12 +229,14 @@ public class CustomInventory extends BaseInventory {
     /**
      * Called when a player opens this inventory.
      */
+    @SuppressWarnings("unused") // Subclasses use this callback parameter when overriding the hook.
     protected void handleOpen(Player player) {
     }
 
     /**
      * Called when a player closes this inventory.
      */
+    @SuppressWarnings("unused") // Subclasses use this callback parameter when overriding the hook.
     protected void handleClose(Player player) {
     }
 
@@ -237,6 +252,7 @@ public class CustomInventory extends BaseInventory {
     /**
      * Called every tick when at least one player has this inventory open.
      */
+    @SuppressWarnings("unused") // Subclasses use this callback parameter when overriding the hook.
     public void tick(int tick) {
     }
 }

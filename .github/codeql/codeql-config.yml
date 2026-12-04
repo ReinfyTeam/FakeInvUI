@@ -1,0 +1,8 @@
+# CodeQL query filters select query IDs, not individual declarations. Exclude
+# java/unused-parameter because the intentionally empty open, close, and tick
+# extension hooks must retain these parameters as part of their subclass API.
+# This also excludes future findings from this query, so keep this exception narrow.
+name: FakeInvUI CodeQL configuration
+query-filters:
+  - exclude:
+      id: java/unused-parameter

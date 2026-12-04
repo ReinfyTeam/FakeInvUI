@@ -2,9 +2,11 @@ package ReinfyTeam.FakeInvUI;
 
 import org.powernukkitx.plugin.PluginBase;
 
+import java.lang.ref.WeakReference;
+
 public class FakeInvUI extends PluginBase {
 
-    private static FakeInvUI INSTANCE;
+    private static volatile WeakReference<FakeInvUI> INSTANCE = new WeakReference<>(null);
 
     /**
      * Only used when the plugin is enabled natively. I recommend to use InventoryUI::setup()
@@ -12,11 +14,15 @@ public class FakeInvUI extends PluginBase {
      */
     @Override
     public void onEnable() {
-        INSTANCE = this;
+        setInstance(this);
         InventoryUI.setup(this);
     }
 
+    private static void setInstance(FakeInvUI instance) {
+        INSTANCE = new WeakReference<>(instance);
+    }
+
     public static FakeInvUI getInstance() {
-        return INSTANCE;
+        return INSTANCE.get();
     }
 }

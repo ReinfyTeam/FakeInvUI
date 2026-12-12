@@ -104,10 +104,16 @@ public class CustomInventory extends BaseInventory {
     }
 
     @Override
+    public boolean open(Player who) {
+        // BaseInventory.open() registers the viewer after the open event. Reject an
+        // invalid player state here so Player.addWindow() can remove the window
+        // instead of leaving a registered, invisible top window behind.
+        return who != null && who.isOnline() && who.getChunk() != null && super.open(who);
+    }
+
+    @Override
     public void onOpen(Player who) {
-        if (!who.isOnline() || who.getChunk() == null) {
-            return;
-        }
+        super.onOpen(who);
 
         String name = who.getName();
         InventoryEntity entity = this.entities.get(name);
@@ -147,7 +153,6 @@ public class CustomInventory extends BaseInventory {
         openPacket.setTargetActorID(entity.uniqueIdLong());
         who.sendPacket(openPacket);
 
-        super.onOpen(who);
         this.sendContents(who);
 
         this.handleOpen(who);
@@ -169,8 +174,27 @@ public class CustomInventory extends BaseInventory {
 
         String name = who.getName();
         InventoryEntity entity = this.entities.remove(name);
-        if (entity != null && !entity.isClosed()) {
-            entity.close();
+        if (entity != null) {
+            // The inventory entity is linked to the player to make Bedrock render
+            // the level-entity container. Remove that client-side riding link
+            // before despawning the entity; otherwise a stale link can prevent a
+            // later InventoryUI instance from opening correctly.
+            if (who.isOnline()) {
+                SetActorLinkPacket unlinkPacket = new SetActorLinkPacket();
+                unlinkPacket.setLink(new ActorLink(
+                        who.uniqueIdLong(),
+                        entity.uniqueIdLong(),
+                        ActorLinkType.NONE,
+                        true,
+                        true,
+                        0.0f
+                ));
+                who.sendPacket(unlinkPacket);
+            }
+
+            if (!entity.isClosed()) {
+                entity.close();
+            }
         }
 
         super.onClose(who);

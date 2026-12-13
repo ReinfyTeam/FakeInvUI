@@ -14,7 +14,10 @@ import org.powernukkitx.inventory.BaseInventory;
 import org.powernukkitx.item.Item;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -47,6 +50,14 @@ public class CustomInventory extends BaseInventory {
     private Consumer<Player> onClose;
     private ClickHandler onClick;
     private final Map<String, InventoryEntity> entities = new HashMap<>();
+
+    /**
+     * Container-close packets received from the client are answered by PNX's
+     * ContainerCloseHandler after it removes the inventory. Remember those
+     * packet IDs so onClose() does not send a second, contradictory close packet.
+     * Weak keys avoid retaining disconnected Player instances.
+     */
+    private final Map<Player, Integer> clientInitiatedCloses = new WeakHashMap<>();
 
     public CustomInventory(int size) {
         this(size, "inventory", null, null, null, null);
@@ -114,14 +125,12 @@ public class CustomInventory extends BaseInventory {
     @Override
     public void onOpen(Player who) {
         super.onOpen(who);
+        this.clientInitiatedCloses.remove(who);
 
         String name = who.getName();
         InventoryEntity entity = this.entities.get(name);
         if (entity != null && (entity.isClosed() || !entity.isFor(who))) {
-            this.entities.remove(name);
-            if (!entity.isClosed()) {
-                entity.close();
-            }
+            closeEntity(who, name);
             entity = null;
         }
 
@@ -151,7 +160,7 @@ public class CustomInventory extends BaseInventory {
         who.sendPacket(linkPacket);
 
         if (!who.isOnline()) {
-            this.closeEntity(name);
+            closeEntity(who, name);
             return;
         }
 
@@ -170,46 +179,36 @@ public class CustomInventory extends BaseInventory {
         }
     }
 
+    /**
+     * Called by FakeInvUI's PacketHandleEvent listener before PNX handles an
+     * inbound client ContainerClosePacket. PNX will send the one response packet
+     * itself after Player.removeWindow() completes.
+     */
+    public void markClientInitiatedClose(Player player, int windowId) {
+        if (player != null && windowId >= 0 && player.getWindowId(this) == windowId) {
+            this.clientInitiatedCloses.put(player, windowId);
+        }
+    }
+
     @Override
     public void onClose(Player who) {
         int windowId = who.getWindowId(this);
-        if (windowId != -1) {
+        Integer clientCloseId = this.clientInitiatedCloses.remove(who);
+        boolean clientInitiated = clientCloseId != null && clientCloseId == windowId;
+
+        // For a client-initiated close, PNX's ContainerCloseHandler sends the
+        // response packet after Player.removeWindow(). Sending another packet
+        // here causes duplicate/contradictory ContainerClosePacket warnings.
+        // For server-initiated closes, FakeInvUI must send the close packet.
+        if (windowId != -1 && !clientInitiated && who.isOnline()) {
             ContainerClosePacket closePacket = new ContainerClosePacket();
             closePacket.setContainerID((byte) windowId);
-            closePacket.setServerInitiatedClose(who.getClosingWindowId() != windowId);
+            closePacket.setServerInitiatedClose(true);
             closePacket.setContainerType(this.getType());
             who.sendPacket(closePacket);
         }
 
-        String name = who.getName();
-<<<<<<< HEAD
-        InventoryEntity entity = this.entities.remove(name);
-        if (entity != null) {
-            // The inventory entity is linked to the player to make Bedrock render
-            // the level-entity container. Remove that client-side riding link
-            // before despawning the entity; otherwise a stale link can prevent a
-            // later InventoryUI instance from opening correctly.
-            if (who.isOnline()) {
-                SetActorLinkPacket unlinkPacket = new SetActorLinkPacket();
-                unlinkPacket.setLink(new ActorLink(
-                        who.uniqueIdLong(),
-                        entity.uniqueIdLong(),
-                        ActorLinkType.NONE,
-                        true,
-                        true,
-                        0.0f
-                ));
-                who.sendPacket(unlinkPacket);
-            }
-
-            if (!entity.isClosed()) {
-                entity.close();
-            }
-        }
-=======
-        this.closeEntity(name);
->>>>>>> 02f54f60c0c4a40b6ef6faed2d94849d7093a369
-
+        closeEntity(who, who.getName());
         super.onClose(who);
 
         if (this.onClose != null) {
@@ -218,9 +217,29 @@ public class CustomInventory extends BaseInventory {
         this.handleClose(who);
     }
 
-    private void closeEntity(String playerName) {
+    private void closeEntity(Player player, String playerName) {
         InventoryEntity entity = this.entities.remove(playerName);
-        if (entity != null && !entity.isClosed()) {
+        if (entity == null) {
+            return;
+        }
+
+        // The entity is linked to the player to render the level-entity container.
+        // Remove that client-side riding link before despawning it, or a later
+        // CustomInventory instance can inherit a stale link.
+        if (player != null && player.isOnline() && entity.isFor(player) && !entity.isClosed()) {
+            SetActorLinkPacket unlinkPacket = new SetActorLinkPacket();
+            unlinkPacket.setLink(new ActorLink(
+                    player.uniqueIdLong(),
+                    entity.uniqueIdLong(),
+                    ActorLinkType.NONE,
+                    true,
+                    true,
+                    0.0f
+            ));
+            player.sendPacket(unlinkPacket);
+        }
+
+        if (!entity.isClosed()) {
             entity.close();
         }
     }
@@ -260,14 +279,14 @@ public class CustomInventory extends BaseInventory {
     /**
      * Called when a player opens this inventory.
      */
-    @SuppressWarnings("unused") // Subclasses use this callback parameter when overriding the hook.
+    @SuppressWarnings("unused")
     protected void handleOpen(Player player) {
     }
 
     /**
      * Called when a player closes this inventory.
      */
-    @SuppressWarnings("unused") // Subclasses use this callback parameter when overriding the hook.
+    @SuppressWarnings("unused")
     protected void handleClose(Player player) {
     }
 
@@ -283,7 +302,7 @@ public class CustomInventory extends BaseInventory {
     /**
      * Called every tick when at least one player has this inventory open.
      */
-    @SuppressWarnings("unused") // Subclasses use this callback parameter when overriding the hook.
+    @SuppressWarnings("unused")
     public void tick(int tick) {
     }
 }

@@ -6,10 +6,13 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.SwapAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.TransferItemStackRequestAction;
+import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
 import org.powernukkitx.Player;
 import org.powernukkitx.event.EventHandler;
+import org.powernukkitx.event.EventPriority;
 import org.powernukkitx.event.Listener;
 import org.powernukkitx.event.inventory.ItemStackRequestActionEvent;
+import org.powernukkitx.event.server.PacketHandleEvent;
 import org.powernukkitx.inventory.Inventory;
 import org.powernukkitx.inventory.request.NetworkMapping;
 import org.powernukkitx.item.Item;
@@ -17,10 +20,32 @@ import org.powernukkitx.item.Item;
 import java.util.Optional;
 
 /**
- * Intercepts PowerNukkitX {@link ItemStackRequestActionEvent}s targeting an open
- * {@link CustomInventory} and forwards slot interactions to {@link CustomInventory#click}.
+ * Intercepts inventory interactions and tags client-originated close requests
+ * so CustomInventory does not send a second ContainerClosePacket response.
  */
 public class EventListener implements Listener {
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onContainerClose(PacketHandleEvent event) {
+        if (!(event.getPacket() instanceof ContainerClosePacket packet)) {
+            return;
+        }
+
+        Player player = event.getPlayer();
+        if (player == null) {
+            return;
+        }
+
+        Optional<Inventory> topWindow = player.getTopWindow();
+        if (topWindow.isEmpty() || !(topWindow.get() instanceof CustomInventory customInventory)) {
+            return;
+        }
+
+        int windowId = player.getWindowId(customInventory);
+        if (windowId >= 0 && windowId == packet.getContainerID()) {
+            customInventory.markClientInitiatedClose(player, windowId);
+        }
+    }
 
     @EventHandler
     public void onItemStackRequestAction(ItemStackRequestActionEvent event) {

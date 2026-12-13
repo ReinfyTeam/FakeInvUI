@@ -43,6 +43,7 @@ public class EventListener implements Listener {
         // client close and sends a second response with serverInitiatedClose=false.
         // Cancel it before ContainerCloseHandler can emit that invalid response.
         if (packet.isServerInitiatedClose()) {
+            CustomInventory.consumeServerInitiatedCloseAck(player, windowId);
             event.setCancelled(true);
             return;
         }

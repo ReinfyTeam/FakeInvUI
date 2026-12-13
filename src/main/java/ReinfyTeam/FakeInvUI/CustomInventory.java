@@ -71,6 +71,7 @@ public class CustomInventory extends BaseInventory {
      */
     private static final long SERVER_CLOSE_ACK_TTL_NANOS = 5_000_000_000L;
     private static final int MAX_PENDING_SERVER_CLOSE_ACKS = 16;
+    private static final Object SERVER_CLOSE_ACK_LOCK = new Object();
     private static final Map<Player, Map<Integer, Long>> pendingServerCloseAcks = new WeakHashMap<>();
 
     public CustomInventory(int size) {
@@ -205,44 +206,48 @@ public class CustomInventory extends BaseInventory {
     }
 
     /** Remember a server-initiated close before its packet is sent. */
-    private static synchronized void rememberServerInitiatedClose(Player player, int windowId) {
-        long now = System.nanoTime();
-        Map<Integer, Long> pending = pendingServerCloseAcks.computeIfAbsent(player, ignored -> new HashMap<>());
-        pending.entrySet().removeIf(entry -> now - entry.getValue() >= SERVER_CLOSE_ACK_TTL_NANOS);
+    private static void rememberServerInitiatedClose(Player player, int windowId) {
+        synchronized (SERVER_CLOSE_ACK_LOCK) {
+            long now = System.nanoTime();
+            Map<Integer, Long> pending = pendingServerCloseAcks.computeIfAbsent(player, ignored -> new HashMap<>());
+            pending.entrySet().removeIf(entry -> now - entry.getValue() >= SERVER_CLOSE_ACK_TTL_NANOS);
 
-        if (pending.size() >= MAX_PENDING_SERVER_CLOSE_ACKS) {
-            Integer oldestId = null;
-            long oldestTime = Long.MAX_VALUE;
-            for (Map.Entry<Integer, Long> entry : pending.entrySet()) {
-                if (entry.getValue() < oldestTime) {
-                    oldestTime = entry.getValue();
-                    oldestId = entry.getKey();
+            if (pending.size() >= MAX_PENDING_SERVER_CLOSE_ACKS) {
+                Integer oldestId = null;
+                long oldestTime = Long.MAX_VALUE;
+                for (Map.Entry<Integer, Long> entry : pending.entrySet()) {
+                    if (entry.getValue() < oldestTime) {
+                        oldestTime = entry.getValue();
+                        oldestId = entry.getKey();
+                    }
+                }
+                if (oldestId != null) {
+                    pending.remove(oldestId);
                 }
             }
-            if (oldestId != null) {
-                pending.remove(oldestId);
-            }
+            pending.put(windowId, now);
         }
-        pending.put(windowId, now);
     }
 
     /**
      * Consumes a delayed client close for a window already closed by the server.
      * Such a packet must not reach PNX's unconditional close-response handler.
      */
-    public static synchronized boolean consumeServerInitiatedCloseAck(Player player, int windowId) {
-        Map<Integer, Long> pending = pendingServerCloseAcks.get(player);
-        if (pending == null) {
-            return false;
-        }
+    public static boolean consumeServerInitiatedCloseAck(Player player, int windowId) {
+        synchronized (SERVER_CLOSE_ACK_LOCK) {
+            Map<Integer, Long> pending = pendingServerCloseAcks.get(player);
+            if (pending == null) {
+                return false;
+            }
 
-        Long closedAt = pending.remove(windowId);
-        long now = System.nanoTime();
-        pending.entrySet().removeIf(entry -> now - entry.getValue() >= SERVER_CLOSE_ACK_TTL_NANOS);
-        if (pending.isEmpty()) {
-            pendingServerCloseAcks.remove(player);
+            Long closedAt = pending.remove(windowId);
+            long now = System.nanoTime();
+            pending.entrySet().removeIf(entry -> now - entry.getValue() >= SERVER_CLOSE_ACK_TTL_NANOS);
+            if (pending.isEmpty()) {
+                pendingServerCloseAcks.remove(player);
+            }
+            return closedAt != null && now - closedAt < SERVER_CLOSE_ACK_TTL_NANOS;
         }
-        return closedAt != null && now - closedAt < SERVER_CLOSE_ACK_TTL_NANOS;
     }
 
     @Override

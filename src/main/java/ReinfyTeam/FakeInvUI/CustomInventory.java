@@ -49,6 +49,7 @@ public class CustomInventory extends BaseInventory {
     private Consumer<Player> onOpen;
     private Consumer<Player> onClose;
     private ClickHandler onClick;
+    private ClickHandler onTake;
     private final Map<String, InventoryEntity> entities = new HashMap<>();
 
     /**
@@ -274,6 +275,23 @@ public class CustomInventory extends BaseInventory {
 
     public void setOnClick(ClickHandler onClick) {
         this.onClick = onClick;
+    }
+
+    /**
+     * Sets a handler invoked only when an item is transferred out of this virtual
+     * inventory or swapped into an empty destination slot. Unlike setOnClick, this
+     * is not invoked for destination placements or swaps into occupied slots. It is
+     * useful for backed views such as /invsee.
+     */
+    public void setOnTake(ClickHandler onTake) {
+        this.onTake = onTake;
+    }
+
+    /** Returns true to cancel the source-side take operation. */
+    public boolean take(Player player, int slot, Item sourceItem, Item targetItem) {
+        return this.onTake != null
+                ? this.onTake.handle(player, slot, sourceItem, targetItem)
+                : this.click(player, slot, sourceItem, targetItem);
     }
 
     /**

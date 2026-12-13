@@ -47,7 +47,7 @@ public class EventListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onItemStackRequestAction(ItemStackRequestActionEvent event) {
         Player player = event.getPlayer();
         Optional<Inventory> topWindow = player.getTopWindow();
@@ -81,9 +81,24 @@ public class EventListener implements Listener {
         Item destCurrent = nonNullItem(destInv.getItem(destSlot));
         int amount = transfer.getAmount();
 
+        // Moving between two virtual inventories is a menu operation, not a backed
+        // withdrawal. In particular, do not call setOnTake before rejecting a move
+        // within /invsee, or the target would lose an item even though the request
+        // is cancelled at the destination.
+        if (sourceInv instanceof CustomInventory sourceCustom
+                && destInv instanceof CustomInventory destCustom) {
+            Item afterTake = subtractAmount(sourceCurrent, amount);
+            Item afterPlace = addAmount(destCurrent, sourceCurrent, amount);
+            if (sourceCustom.click(player, sourceSlot, sourceCurrent, afterTake)
+                    || destCustom.click(player, destSlot, destCurrent, afterPlace)) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+
         if (sourceInv instanceof CustomInventory customInv) {
             Item afterTake = subtractAmount(sourceCurrent, amount);
-            if (customInv.click(player, sourceSlot, sourceCurrent, afterTake)) {
+            if (customInv.take(player, sourceSlot, sourceCurrent, afterTake)) {
                 event.setCancelled(true);
                 return;
             }
@@ -113,10 +128,19 @@ public class EventListener implements Listener {
         Item destCurrent = nonNullItem(destInv.getItem(destSlot));
 
         if (sourceInv instanceof CustomInventory customInv) {
-            if (customInv.click(player, sourceSlot, sourceCurrent, destCurrent)) {
-                event.setCancelled(true);
+            if (destInv instanceof CustomInventory || !destCurrent.isNull()) {
+                if (customInv.click(player, sourceSlot, sourceCurrent, destCurrent)) {
+                    event.setCancelled(true);
+                }
                 return;
             }
+            // A swap into an empty player slot is a valid take-only operation. A
+            // swap into an occupied slot is rejected because it would insert the
+            // viewer's item into the target's inventory.
+            if (customInv.take(player, sourceSlot, sourceCurrent, Item.AIR)) {
+                event.setCancelled(true);
+            }
+            return;
         }
 
         if (destInv instanceof CustomInventory customInv) {
@@ -137,6 +161,9 @@ public class EventListener implements Listener {
         Item sourceCurrent = nonNullItem(sourceInv.getItem(sourceSlot));
         Item afterDrop = subtractAmount(sourceCurrent, drop.getAmount());
 
+        // Dropping from a backed inventory view must not delete an item from the
+        // target and spawn it into the world. Drops use the ordinary menu click
+        // callback, which the /invsee view rejects.
         if (customInv.click(player, sourceSlot, sourceCurrent, afterDrop)) {
             event.setCancelled(true);
         }

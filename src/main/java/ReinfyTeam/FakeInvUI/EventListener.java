@@ -25,7 +25,7 @@ import java.util.Optional;
  */
 public class EventListener implements Listener {
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onContainerClose(PacketHandleEvent event) {
         if (!(event.getPacket() instanceof ContainerClosePacket packet)) {
             return;
@@ -36,18 +36,35 @@ public class EventListener implements Listener {
             return;
         }
 
-        Optional<Inventory> topWindow = player.getTopWindow();
-        if (topWindow.isEmpty() || !(topWindow.get() instanceof CustomInventory customInventory)) {
+        int windowId = packet.getContainerID();
+
+        // A packet marked server-initiated is an acknowledgement/echo for a close
+        // that originated on the server. PNX beta currently treats it as a fresh
+        // client close and sends a second response with serverInitiatedClose=false.
+        // Cancel it before ContainerCloseHandler can emit that invalid response.
+        if (packet.isServerInitiatedClose()) {
+            event.setCancelled(true);
             return;
         }
 
-        int windowId = player.getWindowId(customInventory);
-        if (windowId >= 0 && windowId == packet.getContainerID()) {
+        // Some Bedrock clients send a delayed close for the old window after the
+        // server already replaced it. Suppress that stale packet by its recently
+        // server-closed window ID, even if its server-initiated flag is false.
+        if (CustomInventory.consumeServerInitiatedCloseAck(player, windowId)) {
+            event.setCancelled(true);
+            return;
+        }
+
+        // A genuine user close is only tagged when the ID still maps to this
+        // CustomInventory. Looking up by packet ID is safer than assuming it is
+        // always the current top window.
+        Inventory inventory = player.getWindowById(windowId);
+        if (inventory instanceof CustomInventory customInventory) {
             customInventory.markClientInitiatedClose(player, windowId);
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler
     public void onItemStackRequestAction(ItemStackRequestActionEvent event) {
         Player player = event.getPlayer();
         Optional<Inventory> topWindow = player.getTopWindow();
@@ -81,24 +98,9 @@ public class EventListener implements Listener {
         Item destCurrent = nonNullItem(destInv.getItem(destSlot));
         int amount = transfer.getAmount();
 
-        // Moving between two virtual inventories is a menu operation, not a backed
-        // withdrawal. In particular, do not call setOnTake before rejecting a move
-        // within /invsee, or the target would lose an item even though the request
-        // is cancelled at the destination.
-        if (sourceInv instanceof CustomInventory sourceCustom
-                && destInv instanceof CustomInventory destCustom) {
-            Item afterTake = subtractAmount(sourceCurrent, amount);
-            Item afterPlace = addAmount(destCurrent, sourceCurrent, amount);
-            if (sourceCustom.click(player, sourceSlot, sourceCurrent, afterTake)
-                    || destCustom.click(player, destSlot, destCurrent, afterPlace)) {
-                event.setCancelled(true);
-            }
-            return;
-        }
-
         if (sourceInv instanceof CustomInventory customInv) {
             Item afterTake = subtractAmount(sourceCurrent, amount);
-            if (customInv.take(player, sourceSlot, sourceCurrent, afterTake)) {
+            if (customInv.click(player, sourceSlot, sourceCurrent, afterTake)) {
                 event.setCancelled(true);
                 return;
             }
@@ -128,19 +130,10 @@ public class EventListener implements Listener {
         Item destCurrent = nonNullItem(destInv.getItem(destSlot));
 
         if (sourceInv instanceof CustomInventory customInv) {
-            if (destInv instanceof CustomInventory || !destCurrent.isNull()) {
-                if (customInv.click(player, sourceSlot, sourceCurrent, destCurrent)) {
-                    event.setCancelled(true);
-                }
+            if (customInv.click(player, sourceSlot, sourceCurrent, destCurrent)) {
+                event.setCancelled(true);
                 return;
             }
-            // A swap into an empty player slot is a valid take-only operation. A
-            // swap into an occupied slot is rejected because it would insert the
-            // viewer's item into the target's inventory.
-            if (customInv.take(player, sourceSlot, sourceCurrent, Item.AIR)) {
-                event.setCancelled(true);
-            }
-            return;
         }
 
         if (destInv instanceof CustomInventory customInv) {
@@ -161,9 +154,6 @@ public class EventListener implements Listener {
         Item sourceCurrent = nonNullItem(sourceInv.getItem(sourceSlot));
         Item afterDrop = subtractAmount(sourceCurrent, drop.getAmount());
 
-        // Dropping from a backed inventory view must not delete an item from the
-        // target and spawn it into the world. Drops use the ordinary menu click
-        // callback, which the /invsee view rejects.
         if (customInv.click(player, sourceSlot, sourceCurrent, afterDrop)) {
             event.setCancelled(true);
         }

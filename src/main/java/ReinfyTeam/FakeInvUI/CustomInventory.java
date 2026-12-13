@@ -49,7 +49,6 @@ public class CustomInventory extends BaseInventory {
     private Consumer<Player> onOpen;
     private Consumer<Player> onClose;
     private ClickHandler onClick;
-    private ClickHandler onTake;
     private final Map<String, InventoryEntity> entities = new HashMap<>();
 
     /**
@@ -59,6 +58,20 @@ public class CustomInventory extends BaseInventory {
      * Weak keys avoid retaining disconnected Player instances.
      */
     private final Map<Player, Integer> clientInitiatedCloses = new WeakHashMap<>();
+
+    /**
+     * Recently server-closed window IDs. PNX's ContainerCloseHandler currently
+     * responds to every inbound ContainerClosePacket, including a delayed close
+     * for a window which the server has already closed. That response has
+     * serverInitiatedClose=false and is rejected by Bedrock clients which are
+     * waiting for the server-initiated close for the old window.
+     *
+     * Weak player keys prevent disconnected sessions from being retained. Entries
+     * expire quickly and are bounded per player because window IDs are recycled.
+     */
+    private static final long SERVER_CLOSE_ACK_TTL_NANOS = 5_000_000_000L;
+    private static final int MAX_PENDING_SERVER_CLOSE_ACKS = 16;
+    private static final Map<Player, Map<Integer, Long>> pendingServerCloseAcks = new WeakHashMap<>();
 
     public CustomInventory(int size) {
         this(size, "inventory", null, null, null, null);
@@ -191,6 +204,47 @@ public class CustomInventory extends BaseInventory {
         }
     }
 
+    /** Remember a server-initiated close before its packet is sent. */
+    private static synchronized void rememberServerInitiatedClose(Player player, int windowId) {
+        long now = System.nanoTime();
+        Map<Integer, Long> pending = pendingServerCloseAcks.computeIfAbsent(player, ignored -> new HashMap<>());
+        pending.entrySet().removeIf(entry -> now - entry.getValue() >= SERVER_CLOSE_ACK_TTL_NANOS);
+
+        if (pending.size() >= MAX_PENDING_SERVER_CLOSE_ACKS) {
+            Integer oldestId = null;
+            long oldestTime = Long.MAX_VALUE;
+            for (Map.Entry<Integer, Long> entry : pending.entrySet()) {
+                if (entry.getValue() < oldestTime) {
+                    oldestTime = entry.getValue();
+                    oldestId = entry.getKey();
+                }
+            }
+            if (oldestId != null) {
+                pending.remove(oldestId);
+            }
+        }
+        pending.put(windowId, now);
+    }
+
+    /**
+     * Consumes a delayed client close for a window already closed by the server.
+     * Such a packet must not reach PNX's unconditional close-response handler.
+     */
+    public static synchronized boolean consumeServerInitiatedCloseAck(Player player, int windowId) {
+        Map<Integer, Long> pending = pendingServerCloseAcks.get(player);
+        if (pending == null) {
+            return false;
+        }
+
+        Long closedAt = pending.remove(windowId);
+        long now = System.nanoTime();
+        pending.entrySet().removeIf(entry -> now - entry.getValue() >= SERVER_CLOSE_ACK_TTL_NANOS);
+        if (pending.isEmpty()) {
+            pendingServerCloseAcks.remove(player);
+        }
+        return closedAt != null && now - closedAt < SERVER_CLOSE_ACK_TTL_NANOS;
+    }
+
     @Override
     public void onClose(Player who) {
         int windowId = who.getWindowId(this);
@@ -202,6 +256,7 @@ public class CustomInventory extends BaseInventory {
         // here causes duplicate/contradictory ContainerClosePacket warnings.
         // For server-initiated closes, FakeInvUI must send the close packet.
         if (windowId != -1 && !clientInitiated && who.isOnline()) {
+            rememberServerInitiatedClose(who, windowId);
             ContainerClosePacket closePacket = new ContainerClosePacket();
             closePacket.setContainerID((byte) windowId);
             closePacket.setServerInitiatedClose(true);
@@ -275,23 +330,6 @@ public class CustomInventory extends BaseInventory {
 
     public void setOnClick(ClickHandler onClick) {
         this.onClick = onClick;
-    }
-
-    /**
-     * Sets a handler invoked only when an item is transferred out of this virtual
-     * inventory or swapped into an empty destination slot. Unlike setOnClick, this
-     * is not invoked for destination placements or swaps into occupied slots. It is
-     * useful for backed views such as /invsee.
-     */
-    public void setOnTake(ClickHandler onTake) {
-        this.onTake = onTake;
-    }
-
-    /** Returns true to cancel the source-side take operation. */
-    public boolean take(Player player, int slot, Item sourceItem, Item targetItem) {
-        return this.onTake != null
-                ? this.onTake.handle(player, slot, sourceItem, targetItem)
-                : this.click(player, slot, sourceItem, targetItem);
     }
 
     /**

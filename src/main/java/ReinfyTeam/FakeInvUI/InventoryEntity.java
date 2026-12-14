@@ -34,7 +34,6 @@ public class InventoryEntity extends Entity implements CustomEntity {
 
     public InventoryEntity(IChunk chunk, CompoundTag nbt) {
         super(chunk, nbt);
-        this.setImmobile(true);
     }
 
     /**
@@ -64,6 +63,7 @@ public class InventoryEntity extends Entity implements CustomEntity {
     @Override
     protected void initEntity() {
         super.initEntity();
+        this.setImmobile(true);
         this.setCanBeSavedWithChunk(false);
         this.setHealthMax(1);
         this.setHealthCurrent(1);

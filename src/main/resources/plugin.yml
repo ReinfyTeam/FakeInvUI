@@ -1,7 +1,7 @@
 ---
 name: FakeInvUI
 main: ReinfyTeam.FakeInvUI.FakeInvUI
-version: 1.0.0
+version: 1.0.0-SNAPSHOT
 api: ["3.0.0"]
 author: ReinfyTeam
 description: Fake Inventory Ui by tedo0627 ported to PowerNukkitX.

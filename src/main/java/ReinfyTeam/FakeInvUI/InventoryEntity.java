@@ -10,7 +10,6 @@ import org.powernukkitx.entity.custom.CustomEntityDefinition;
 import org.powernukkitx.event.entity.EntityDamageEvent;
 import org.powernukkitx.level.format.IChunk;
 import org.powernukkitx.nbt.tag.CompoundTag;
-import java.lang.ref.WeakReference;
 
 /**
  * Virtual container entity used by {@link CustomInventory} to render the
@@ -31,11 +30,11 @@ public class InventoryEntity extends Entity implements CustomEntity {
             .build();
 
     private int slot;
-    private WeakReference<Player> targetPlayer;
+    private Player targetPlayer;
 
     public InventoryEntity(IChunk chunk, CompoundTag nbt) {
         super(chunk, nbt);
-        super.setImmobile(true);
+        this.setImmobile(true);
     }
 
     /**
@@ -53,7 +52,7 @@ public class InventoryEntity extends Entity implements CustomEntity {
         InventoryEntity entity = created instanceof InventoryEntity invEntity
                 ? invEntity
                 : new InventoryEntity(chunk, nbt);
-        entity.targetPlayer = new WeakReference<>(player);
+        entity.targetPlayer = player;
         return entity;
     }
 
@@ -87,25 +86,10 @@ public class InventoryEntity extends Entity implements CustomEntity {
 
     @Override
     public void spawnTo(Player player) {
-        if (this.targetPlayer != null && this.targetPlayer.get() != player) {
+        if (this.targetPlayer != null && this.targetPlayer != player) {
             return;
         }
         super.spawnTo(player);
-    }
-
-    boolean isFor(Player player) {
-        return this.targetPlayer == null || this.targetPlayer.get() == player;
-    }
-
-    /**
-     * Prevents the shallow clone inherited from {@code Location} from duplicating
-     * PowerNukkitX entity identifiers and lifecycle state.
-     *
-     * @throws UnsupportedOperationException because server-managed entities cannot be cloned safely
-     */
-    @Override
-    public InventoryEntity clone() {
-        throw new UnsupportedOperationException("InventoryEntity instances cannot be cloned");
     }
 
     @Override

@@ -6,13 +6,13 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.SwapAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.TransferItemStackRequestAction;
-import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
 import org.powernukkitx.Player;
 import org.powernukkitx.event.EventHandler;
-import org.powernukkitx.event.EventPriority;
 import org.powernukkitx.event.Listener;
+import org.powernukkitx.event.EventPriority;
+import org.powernukkitx.event.server.PacketReceiveEvent;
+import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
 import org.powernukkitx.event.inventory.ItemStackRequestActionEvent;
-import org.powernukkitx.event.server.PacketHandleEvent;
 import org.powernukkitx.inventory.Inventory;
 import org.powernukkitx.inventory.request.NetworkMapping;
 import org.powernukkitx.item.Item;
@@ -20,13 +20,19 @@ import org.powernukkitx.item.Item;
 import java.util.Optional;
 
 /**
- * Intercepts inventory interactions and tags client-originated close requests
- * so CustomInventory does not send a second ContainerClosePacket response.
+ * Intercepts PowerNukkitX {@link ItemStackRequestActionEvent}s targeting an open
+ * {@link CustomInventory} and forwards slot interactions to {@link CustomInventory#click}.
  */
 public class EventListener implements Listener {
 
-    @EventHandler(priority = EventPriority.LOWEST)
-    public void onContainerClose(PacketHandleEvent event) {
+    /**
+     * Intercept close packets before PNX's ContainerCloseHandler.
+     * A close echo for a server-closed window may arrive with either value of
+     * serverInitiatedClose depending on the Bedrock client implementation, so
+     * match the recently closed window ID as well as the explicit flag.
+     */
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onContainerClose(PacketReceiveEvent event) {
         if (!(event.getPacket() instanceof ContainerClosePacket packet)) {
             return;
         }
@@ -37,28 +43,12 @@ public class EventListener implements Listener {
         }
 
         int windowId = packet.getContainerID();
-
-        // A packet marked server-initiated is an acknowledgement/echo for a close
-        // that originated on the server. PNX beta currently treats it as a fresh
-        // client close and sends a second response with serverInitiatedClose=false.
-        // Cancel it before ContainerCloseHandler can emit that invalid response.
-        if (packet.isServerInitiatedClose()) {
-            CustomInventory.consumeServerInitiatedCloseAck(player, windowId);
+        boolean recentlyServerClosed = CustomInventory.consumeServerInitiatedCloseAck(player, windowId);
+        if (packet.isServerInitiatedClose() || recentlyServerClosed) {
             event.setCancelled(true);
             return;
         }
 
-        // Some Bedrock clients send a delayed close for the old window after the
-        // server already replaced it. Suppress that stale packet by its recently
-        // server-closed window ID, even if its server-initiated flag is false.
-        if (CustomInventory.consumeServerInitiatedCloseAck(player, windowId)) {
-            event.setCancelled(true);
-            return;
-        }
-
-        // A genuine user close is only tagged when the ID still maps to this
-        // CustomInventory. Looking up by packet ID is safer than assuming it is
-        // always the current top window.
         Inventory inventory = player.getWindowById(windowId);
         if (inventory instanceof CustomInventory customInventory) {
             customInventory.markClientInitiatedClose(player, windowId);
